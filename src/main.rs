@@ -1,3 +1,5 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod actions;
 mod ai;
 mod collectors;
@@ -24,7 +26,7 @@ use std::time::{Duration, Instant};
 use storage::{NewAlert, Store};
 use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
-use windows_sys::Win32::System::Console::FreeConsole;
+use windows_sys::Win32::System::Console::{AttachConsole, FreeConsole, ATTACH_PARENT_PROCESS};
 
 fn resolve_base_dir() -> PathBuf {
     if let Ok(cwd) = env::current_dir() {
@@ -51,7 +53,17 @@ fn resolve_base_dir() -> PathBuf {
 
 fn main() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
-    if args.iter().any(|a| a == "--silent") {
+    let is_cli_mode = args.iter().any(|a| {
+        matches!(
+            a.as_str(),
+            "--snapshot" | "--alerts" | "--test-ai" | "--analyze" | "--allow" | "--headless"
+        )
+    });
+    if is_cli_mode {
+        unsafe {
+            AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+    } else if args.iter().any(|a| a == "--silent") {
         unsafe {
             FreeConsole();
         }
@@ -101,7 +113,16 @@ fn main() -> Result<()> {
 
     let snapshot_only = args.iter().any(|a| a == "--snapshot");
     let headless = args.iter().any(|a| a == "--headless");
-    let open_browser = args.iter().any(|a| a == "--open");
+    let silent = args.iter().any(|a| a == "--silent");
+    let open_browser = args.iter().any(|a| a == "--open") || (!silent && !headless && !snapshot_only);
+
+    // If double-clicked while AI Guard is already running, just open the existing dashboard and exit.
+    if !snapshot_only && !headless && is_dashboard_already_running(&cfg.dashboard.bind_addr) {
+        if open_browser {
+            tray::open_url(&format!("http://{}", cfg.dashboard.bind_addr));
+        }
+        return Ok(());
+    }
 
     let stats = store.stats()?;
     let engine = HeuristicEngine::new(&cfg, &store);
@@ -287,6 +308,14 @@ fn main() -> Result<()> {
     let _ = collector_thread.join();
     info!("AI Guard stopped cleanly");
     Ok(())
+}
+
+fn is_dashboard_already_running(bind_addr: &str) -> bool {
+    let url = format!("http://{}/api/status", bind_addr);
+    let agent = ureq::AgentBuilder::new()
+        .timeout(Duration::from_millis(500))
+        .build();
+    agent.get(&url).call().is_ok()
 }
 
 fn run_collector_loop(
