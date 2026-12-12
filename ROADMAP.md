@@ -13,7 +13,7 @@ A lightweight, 100% local, Rust-based Windows background monitor that watches pr
 ## Phase 0 — Environment & Project Skeleton
 - [x] Verify Rust toolchain (`rustc`, `cargo`) and Windows MSVC Build Tools.
 - [x] Verify **Ollama** installation (`v0.40.21` installed; `qwen2.5:3b` configured, model pull ready for Phase 3).
-- [x] Initialize Rust project in `e:\AI_Guard`.
+- [x] Initialize the Rust project.
 - [x] Set up configuration loading (`config.toml`) and local SQLite database (`rusqlite`) for alerts, baseline records, and allowlist rules.
 
 ## Phase 1 — The Eyes (Collectors)

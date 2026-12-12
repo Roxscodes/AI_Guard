@@ -15,13 +15,20 @@ A lightweight, 100% local, Rust-based Windows background monitor that watches pr
 
 ## Quick Start
 
-### Double-Click Launch (No CMD Window)
-Double-click **`ai-guard.exe`** in the project folder:
+### Option 1 — Pre-Built Binary (Releases)
+Download `ai-guard.exe` from the **Releases** tab (or copy it from `target\release\ai-guard.exe` after building) and double-click it:
 - Starts silently with **no terminal window** and places the green shield icon in your Windows system tray.
-- Opens the local dashboard automatically at `http://127.0.0.1:8787` (if AI Guard is already running, double-clicking just opens the dashboard without spawning a duplicate instance).
+- Opens the local dashboard automatically at `http://127.0.0.1:8787` (if AI Guard is already running, double-clicking just opens the existing dashboard).
 - **Left-click** the tray shield anytime to open the dashboard.
 - **Right-click** the tray icon to toggle **Learning Mode**, **Pause/Resume**, **Start with Windows**, or **Quit**.
 - Click **`+ Simulate Alert`** in the dashboard header to test Windows notifications, local AI triage, Trust/Allowlist, and Dismiss!
+
+### Option 2 — Build from Source (Windows)
+Requires [Rust](https://rustup.rs/) (MSVC toolchain) and [Ollama](https://ollama.com/) (`ollama pull qwen2.5:3b`):
+```powershell
+cargo build --release
+.\target\release\ai-guard.exe
+```
 
 ### Useful CLI Flags
 | Flag | Description |

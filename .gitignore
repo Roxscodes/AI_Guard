@@ -1,5 +1,6 @@
 /target
 /data
+/ai-guard.exe
 *.db
 *.db-wal
 *.db-shm
