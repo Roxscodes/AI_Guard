@@ -1,6 +1,6 @@
 [package]
 name = "ai-guard"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Lightweight, 100% local Windows background guard for suspicious processes, connections, and traffic routes."
 

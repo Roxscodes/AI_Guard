@@ -311,7 +311,10 @@
 
     <section id="tab-connections" class="section">
       <div class="toolbar">
-        <input id="conn-search" type="text" placeholder="Filter by process, IP, domain, or port..." oninput="renderConnections()" style="min-width: 280px;" />
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <input id="conn-search" type="text" placeholder="Filter by process, IP, domain, or port..." oninput="renderConnections()" style="min-width: 280px;" />
+          <span id="conn-summary" style="color:var(--muted); font-size:12px;"></span>
+        </div>
         <button onclick="refreshAll()">Refresh</button>
       </div>
       <div id="connections-container"></div>
@@ -542,11 +545,35 @@
 
     function renderConnections() {
       const q = (document.getElementById("conn-search").value || "").toLowerCase();
-      const rows = (currentSnapshot?.outbound_connections || []).filter(c => {
+      const rawRows = (currentSnapshot?.outbound_connections || []).filter(c => {
         if (!q) return true;
         return [c.process_name, c.remote_addr, c.remote_domain, String(c.remote_port), c.exe_path]
           .filter(Boolean).some(v => v.toLowerCase().includes(q));
       });
+
+      const grouped = new Map();
+      for (const c of rawRows) {
+        const key = `${c.pid}|${c.protocol}|${c.remote_addr}|${c.remote_port}|${c.state}`;
+        const existing = grouped.get(key);
+        if (existing) {
+          existing.count += 1;
+          if (!existing.remote_domain && c.remote_domain) existing.remote_domain = c.remote_domain;
+        } else {
+          grouped.set(key, { ...c, count: 1 });
+        }
+      }
+
+      const rows = Array.from(grouped.values()).sort(
+        (a, b) => (b.count - a.count) || a.process_name.localeCompare(b.process_name)
+      );
+
+      const summaryEl = document.getElementById("conn-summary");
+      if (summaryEl) {
+        summaryEl.textContent = rawRows.length
+          ? `${rows.length} unique destination${rows.length === 1 ? "" : "s"} (${rawRows.length} socket${rawRows.length === 1 ? "" : "s"})`
+          : "";
+      }
+
       const el = document.getElementById("connections-container");
       if (!rows.length) {
         el.innerHTML = `<div class="empty">No matching active outbound external connections.</div>`;
@@ -559,7 +586,7 @@
             <tr>
               <td><strong>${esc(c.process_name)}</strong> <span class="mono" style="color:var(--muted)">(pid ${c.pid})</span><div class="mono" style="color:var(--muted)">${esc(c.exe_path || "")}</div></td>
               <td><span class="pill ${c.signature === "signed" ? "ok" : c.signature === "unsigned" ? "warn" : ""}">${esc(c.signature)}</span></td>
-              <td class="mono">${c.remote_domain ? `<strong>${esc(c.remote_domain)}</strong><br/>` : ""}${esc(c.remote_addr)}:${c.remote_port}</td>
+              <td class="mono">${c.remote_domain ? `<strong>${esc(c.remote_domain)}</strong><br/>` : ""}${esc(c.remote_addr)}:${c.remote_port} ${c.count > 1 ? `<span class="pill info">×${c.count}</span>` : ""}</td>
               <td><span class="pill">${esc(c.protocol)}</span> <span style="color:var(--muted); font-size:12px;">${esc(c.state)}</span></td>
               <td><button onclick="quickTrust('${esc(c.exe_path ? "app_path" : "app_name")}', '${esc((c.exe_path || c.process_name).replace(/\\/g, "\\\\"))}')">Trust App</button></td>
             </tr>
