@@ -49,3 +49,6 @@ cargo build --release
 - `ai.keep_alive` — How long Ollama keeps the model loaded after an alert (`"2m"`, or `"0"` for immediate unload).
 - `ai.num_gpu` — `0` for CPU-only (zero GPU/VRAM impact while gaming/working); `-1` for auto GPU offload.
 - `dashboard.bind_addr` — Local-only web UI address (`127.0.0.1:8787`).
+
+## Credits
+Built in collaboration with **Antigravity** (Google DeepMind).
