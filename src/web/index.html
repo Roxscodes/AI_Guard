@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Guard — Local Security Monitor</title>
+  <style>
+    :root {
+      --bg: #0b111a;
+      --panel: #121b28;
+      --panel-2: #172334;
+      --border: #233349;
+      --text: #e6eef8;
+      --muted: #8fa3bc;
+      --accent: #34d399;
+      --accent-dim: rgba(52, 211, 153, 0.14);
+      --high: #f87171;
+      --high-bg: rgba(248, 113, 113, 0.14);
+      --med: #fbbf24;
+      --med-bg: rgba(251, 191, 36, 0.14);
+      --low: #60a5fa;
+      --low-bg: rgba(96, 165, 250, 0.14);
+      --mono: "Cascadia Code", Consolas, "Courier New", monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 24px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .shield {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--accent-dim);
+      border: 1px solid rgba(52, 211, 153, 0.4);
+      display: grid;
+      place-items: center;
+      font-size: 18px;
+      color: var(--accent);
+      font-weight: 700;
+    }
+    .brand h1 { margin: 0; font-size: 18px; letter-spacing: 0.2px; }
+    .brand small { color: var(--muted); font-size: 12px; display: block; }
+    .status-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .pill {
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+    }
+    .pill.ok { color: var(--accent); border-color: rgba(52, 211, 153, 0.4); background: var(--accent-dim); }
+    .pill.warn { color: var(--med); border-color: rgba(251, 191, 36, 0.4); background: var(--med-bg); }
+    .pill.danger { color: var(--high); border-color: rgba(248, 113, 113, 0.4); background: var(--high-bg); }
+    .pill.info { color: var(--low); border-color: rgba(96, 165, 250, 0.4); background: var(--low-bg); }
+    button {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover { background: #1f2f45; border-color: #365070; }
+    button.primary { background: var(--accent-dim); border-color: rgba(52, 211, 153, 0.45); color: var(--accent); }
+    button.primary:hover { background: rgba(52, 211, 153, 0.24); }
+    button.danger { background: var(--high-bg); border-color: rgba(248, 113, 113, 0.4); color: var(--high); }
+    main { max-width: 1240px; margin: 0 auto; padding: 20px 24px 48px; }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .metric-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .metric-card .label { color: var(--muted); font-size: 12px; }
+    .metric-card .value { font-size: 26px; font-weight: 700; margin-top: 4px; }
+    .metric-card .sub { color: var(--muted); font-size: 11px; margin-top: 2px; font-family: var(--mono); }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 12px;
+      margin-bottom: 18px;
+    }
+    .tab-btn {
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+    }
+    .tab-btn.active {
+      background: var(--accent-dim);
+      border-color: rgba(52, 211, 153, 0.5);
+      color: var(--accent);
+    }
+    .section { display: none; }
+    .section.active { display: block; }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    input, select {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 11px;
+      font-size: 13px;
+    }
+    .alert-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--low);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 12px;
+    }
+    .alert-card.high { border-left-color: var(--high); }
+    .alert-card.medium { border-left-color: var(--med); }
+    .alert-card.closed { opacity: 0.65; }
+    .alert-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .alert-title { font-size: 15px; font-weight: 700; margin: 0 0 4px; }
+    .alert-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      color: var(--muted);
+      font-size: 12px;
+      margin: 8px 0;
+      font-family: var(--mono);
+    }
+    .reasons {
+      margin: 8px 0 0;
+      padding-left: 18px;
+      color: #cbd5e1;
+      font-size: 12.5px;
+    }
+    .ai-box {
+      margin-top: 12px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: rgba(52, 211, 153, 0.06);
+      border: 1px solid rgba(52, 211, 153, 0.25);
+      font-size: 13px;
+    }
+    .ai-box .ai-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent);
+      margin-bottom: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+    .alert-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      font-size: 13px;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    th { background: var(--panel-2); color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.4px; }
+    tr:last-child td { border-bottom: none; }
+    .mono { font-family: var(--mono); font-size: 12px; word-break: break-all; }
+    .empty {
+      text-align: center;
+      padding: 36px 20px;
+      background: var(--panel);
+      border: 1px dashed var(--border);
+      border-radius: 12px;
+      color: var(--muted);
+    }
+    .form-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: var(--panel-2);
+      border: 1px solid var(--accent);
+      color: var(--text);
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      display: none;
+      z-index: 100;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="shield">🛡</div>
+      <div>
+        <h1>AI Guard</h1>
+        <small>100% Local Windows Process, Traffic &amp; Route Monitor</small>
+      </div>
+    </div>
+    <div class="status-bar">
+      <span id="guard-pill" class="pill ok">Active</span>
+      <span id="learning-pill" class="pill info">Learning: ...</span>
+      <span id="ollama-pill" class="pill">AI: ...</span>
+      <button id="btn-toggle-learning" onclick="toggleLearning()">Toggle Learning</button>
+      <button id="btn-toggle-pause" onclick="togglePause()">Pause</button>
+      <button class="primary" onclick="triggerTestAlert()">+ Simulate Alert</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="metrics">
+      <div class="metric-card">
+        <div class="label">Open Alerts</div>
+        <div class="value" id="m-open-alerts">0</div>
+        <div class="sub" id="m-total-alerts">0 total</div>
+      </div>
+      <div class="metric-card">
+        <div class="label">Outbound Connections</div>
+        <div class="value" id="m-outbound">0</div>
+        <div class="sub" id="m-procs">0 processes</div>
+      </div>
+      <div class="metric-card">
+        <div class="label">Routing Table</div>
+        <div class="value" id="m-routes">0</div>
+        <div class="sub" id="m-gw">gateway: —</div>
+      </div>
+      <div class="metric-card">
+        <div class="label">Startup &amp; Tasks</div>
+        <div class="value" id="m-persist">0</div>
+        <div class="sub">Run keys + tasks</div>
+      </div>
+      <div class="metric-card">
+        <div class="label">Learned Baseline</div>
+        <div class="value" id="m-baseline">0</div>
+        <div class="sub" id="m-allowlist">0 allowlisted</div>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="alerts" onclick="switchTab('alerts')">Alerts</button>
+      <button class="tab-btn" data-tab="connections" onclick="switchTab('connections')">Live Connections</button>
+      <button class="tab-btn" data-tab="routes" onclick="switchTab('routes')">Routing Table</button>
+      <button class="tab-btn" data-tab="persistence" onclick="switchTab('persistence')">Startup &amp; Tasks</button>
+      <button class="tab-btn" data-tab="allowlist" onclick="switchTab('allowlist')">Allowlist</button>
+    </div>
+
+    <section id="tab-alerts" class="section active">
+      <div class="toolbar">
+        <div style="display:flex; gap:8px;">
+          <select id="alert-filter" onchange="renderAlerts()">
+            <option value="open">Open Alerts Only</option>
+            <option value="all">All Alerts</option>
+          </select>
+        </div>
+        <button onclick="refreshAll()">Refresh Now</button>
+      </div>
+      <div id="alerts-container"></div>
+    </section>
+
+    <section id="tab-connections" class="section">
+      <div class="toolbar">
+        <input id="conn-search" type="text" placeholder="Filter by process, IP, domain, or port..." oninput="renderConnections()" style="min-width: 280px;" />
+        <button onclick="refreshAll()">Refresh</button>
+      </div>
+      <div id="connections-container"></div>
+    </section>
+
+    <section id="tab-routes" class="section">
+      <div id="routes-container"></div>
+    </section>
+
+    <section id="tab-persistence" class="section">
+      <div class="toolbar">
+        <input id="persist-search" type="text" placeholder="Filter startup items or tasks..." oninput="renderPersistence()" style="min-width: 280px;" />
+      </div>
+      <div id="persistence-container"></div>
+    </section>
+
+    <section id="tab-allowlist" class="section">
+      <div class="alert-card" style="border-left-color: var(--accent); margin-bottom: 16px;">
+        <div class="alert-head">
+          <div>
+            <div class="alert-title">Guard Settings</div>
+            <div style="color:var(--muted); font-size:13px;">Manual-only defense &amp; startup preferences</div>
+          </div>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <span id="autostart-pill" class="pill">Start with Windows: ...</span>
+            <button id="btn-autostart" onclick="toggleAutostart()">Toggle Start with Windows</button>
+          </div>
+        </div>
+      </div>
+      <div class="form-row">
+        <select id="al-kind">
+          <option value="app_name">App Name (e.g. code.exe)</option>
+          <option value="app_path">Full Exe Path</option>
+          <option value="domain">Domain</option>
+          <option value="ip">Remote IP</option>
+          <option value="persistence">Startup / Task Name</option>
+        </select>
+        <input id="al-target" type="text" placeholder="Target value..." style="min-width: 240px;" />
+        <input id="al-note" type="text" placeholder="Optional note..." />
+        <button class="primary" onclick="addAllowlistRule()">Add Rule</button>
+      </div>
+      <div id="allowlist-container"></div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    let currentStatus = null;
+    let currentAlerts = [];
+    let currentSnapshot = null;
+    let currentAllowlist = [];
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, c => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[c]));
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.style.display = "block";
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => { el.style.display = "none"; }, 3000);
+    }
+
+    function switchTab(name) {
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+      document.querySelectorAll(".section").forEach(s => s.classList.toggle("active", s.id === "tab-" + name));
+    }
+
+    async function api(path, opts = {}) {
+      const res = await fetch(path, opts);
+      return res.json();
+    }
+
+    async function refreshAll() {
+      try {
+        const [status, alerts, snap, allowlist] = await Promise.all([
+          api("/api/status"),
+          api("/api/alerts"),
+          api("/api/snapshot"),
+          api("/api/allowlist"),
+        ]);
+        currentStatus = status;
+        currentAlerts = alerts.alerts || [];
+        currentSnapshot = snap;
+        currentAllowlist = allowlist.entries || [];
+        renderStatus();
+        renderAlerts();
+        renderConnections();
+        renderRoutes();
+        renderPersistence();
+        renderAllowlist();
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    function renderStatus() {
+      const s = currentStatus;
+      if (!s) return;
+      const gp = document.getElementById("guard-pill");
+      gp.textContent = s.paused ? "Paused" : "Guarding";
+      gp.className = "pill " + (s.paused ? "warn" : "ok");
+      document.getElementById("btn-toggle-pause").textContent = s.paused ? "Resume" : "Pause";
+
+      const lp = document.getElementById("learning-pill");
+      lp.textContent = s.learning_mode ? "Learning: ON" : "Learning: OFF";
+      lp.className = "pill " + (s.learning_mode ? "info" : "");
+
+      const op = document.getElementById("ollama-pill");
+      op.textContent = `AI (${s.ai_model}): ${s.ollama_online ? "Ready" : "Offline"}`;
+      op.className = "pill " + (s.ollama_online ? "ok" : "warn");
+
+      const ap = document.getElementById("autostart-pill");
+      if (ap) {
+        ap.textContent = `Start with Windows: ${s.autostart ? "ON" : "OFF"}`;
+        ap.className = "pill " + (s.autostart ? "ok" : "");
+      }
+
+      document.getElementById("m-open-alerts").textContent = s.stats.open_alerts;
+      document.getElementById("m-total-alerts").textContent = `${s.stats.total_alerts} total recorded`;
+      document.getElementById("m-outbound").textContent = s.live.outbound_connections;
+      document.getElementById("m-procs").textContent = `${s.live.processes} processes`;
+      document.getElementById("m-routes").textContent = s.live.routes;
+      document.getElementById("m-gw").textContent = (s.live.default_gateways && s.live.default_gateways[0]) || "gateway: —";
+      document.getElementById("m-persist").textContent = s.live.persistence;
+      document.getElementById("m-baseline").textContent = s.stats.baseline_apps;
+      document.getElementById("m-allowlist").textContent = `${s.stats.allowlist_entries} allowlisted`;
+    }
+
+    function sevClass(sev) {
+      if (sev === "high") return "danger";
+      if (sev === "medium") return "warn";
+      return "info";
+    }
+
+    function renderAlerts() {
+      const filter = document.getElementById("alert-filter").value;
+      const list = filter === "open"
+        ? currentAlerts.filter(a => a.status === "open")
+        : currentAlerts;
+
+      const container = document.getElementById("alerts-container");
+      if (!list.length) {
+        container.innerHTML = `<div class="empty">No ${filter === "open" ? "open " : ""}alerts right now. AI Guard is quietly watching in the background.</div>`;
+        return;
+      }
+
+      container.innerHTML = list.map(a => {
+        const ai = a.ai_verdict;
+        const aiHtml = ai ? `
+          <div class="ai-box">
+            <div class="ai-title">Local AI Analyst (${esc(ai.model)} · ${esc(ai.risk_level).toUpperCase()} · ${ai.confidence}% confidence)</div>
+            <div><strong>Summary:</strong> ${esc(ai.summary)}</div>
+            <div style="margin-top:4px;"><strong>Why flagged:</strong> ${esc(ai.why_suspicious)}</div>
+            <div style="margin-top:4px;"><strong>Suggested action:</strong> <span class="pill ${sevClass(ai.risk_level)}">${esc(ai.suggested_action)}</span> ${esc(ai.action_details)}</div>
+          </div>
+        ` : `<div style="margin-top:10px; font-size:12px; color:var(--muted);">No AI verdict yet — click <strong>Analyze with AI</strong> to run local ${esc(currentStatus?.ai_model || "LLM")} triage.</div>`;
+
+        const metaParts = [];
+        if (a.process_name) metaParts.push(`proc: ${a.process_name}${a.pid ? " (pid " + a.pid + ")" : ""}`);
+        if (a.parent_name) metaParts.push(`parent: ${a.parent_name}`);
+        if (a.remote_addr) metaParts.push(`remote: ${a.remote_domain ? a.remote_domain + " / " : ""}${a.remote_addr}${a.remote_port ? ":" + a.remote_port : ""}`);
+        if (a.process_path) metaParts.push(`path: ${a.process_path}`);
+
+        return `
+          <div class="alert-card ${esc(a.severity)} ${a.status !== "open" ? "closed" : ""}">
+            <div class="alert-head">
+              <div>
+                <div class="alert-title">${esc(a.title)}</div>
+                <div style="color:var(--muted); font-size:13px;">${esc(a.summary)}</div>
+              </div>
+              <div style="display:flex; gap:6px; align-items:center;">
+                <span class="pill ${sevClass(a.severity)}">${esc(a.severity).toUpperCase()} · ${a.heuristic_score}</span>
+                <span class="pill">${esc(a.category)}</span>
+                <span class="pill">${esc(a.status)}</span>
+              </div>
+            </div>
+            <div class="alert-meta">
+              <span>#${a.id}</span>
+              <span>${esc(new Date(a.created_at).toLocaleString())}</span>
+              ${metaParts.map(p => `<span>${esc(p)}</span>`).join("")}
+            </div>
+            ${a.command_line ? `<div class="mono" style="color:#94a3b8; margin-top:4px;">cmd: ${esc(a.command_line)}</div>` : ""}
+            <ul class="reasons">
+              ${(a.heuristic_reasons || []).map(r => `<li>${esc(r)}</li>`).join("")}
+            </ul>
+            ${aiHtml}
+            <div class="alert-actions">
+              <button class="primary" onclick="alertAction(${a.id}, 'analyze')">Analyze with AI</button>
+              ${a.status === "open" ? `
+                <button onclick="alertAction(${a.id}, 'trust')">Trust / Allowlist</button>
+                <button onclick="alertAction(${a.id}, 'dismiss')">Dismiss</button>
+              ` : ""}
+              ${a.process_path && !a.process_path.startsWith("registry:") && !a.process_path.startsWith("startup_folder:") ? `
+                <button onclick="manualAction(${a.id}, 'open-location', false)">Open File Location</button>
+              ` : ""}
+              ${a.pid ? `
+                <button class="danger" onclick="manualAction(${a.id}, 'kill', true, 'Terminate ${esc(a.process_name || "process")} (PID ${a.pid})?')">Kill Process</button>
+              ` : ""}
+              ${a.remote_addr ? `
+                <button class="danger" onclick="manualAction(${a.id}, 'block-ip', true, 'Add outbound Windows Firewall block rule for ${esc(a.remote_addr)}?')">Block IP</button>
+              ` : ""}
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderConnections() {
+      const q = (document.getElementById("conn-search").value || "").toLowerCase();
+      const rows = (currentSnapshot?.outbound_connections || []).filter(c => {
+        if (!q) return true;
+        return [c.process_name, c.remote_addr, c.remote_domain, String(c.remote_port), c.exe_path]
+          .filter(Boolean).some(v => v.toLowerCase().includes(q));
+      });
+      const el = document.getElementById("connections-container");
+      if (!rows.length) {
+        el.innerHTML = `<div class="empty">No matching active outbound external connections.</div>`;
+        return;
+      }
+      el.innerHTML = `<table>
+        <thead><tr><th>Process</th><th>Sig</th><th>Destination</th><th>Proto / State</th><th>Action</th></tr></thead>
+        <tbody>
+          ${rows.map(c => `
+            <tr>
+              <td><strong>${esc(c.process_name)}</strong> <span class="mono" style="color:var(--muted)">(pid ${c.pid})</span><div class="mono" style="color:var(--muted)">${esc(c.exe_path || "")}</div></td>
+              <td><span class="pill ${c.signature === "signed" ? "ok" : c.signature === "unsigned" ? "warn" : ""}">${esc(c.signature)}</span></td>
+              <td class="mono">${c.remote_domain ? `<strong>${esc(c.remote_domain)}</strong><br/>` : ""}${esc(c.remote_addr)}:${c.remote_port}</td>
+              <td><span class="pill">${esc(c.protocol)}</span> <span style="color:var(--muted); font-size:12px;">${esc(c.state)}</span></td>
+              <td><button onclick="quickTrust('${esc(c.exe_path ? "app_path" : "app_name")}', '${esc((c.exe_path || c.process_name).replace(/\\/g, "\\\\"))}')">Trust App</button></td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>`;
+    }
+
+    function renderRoutes() {
+      const routes = [...(currentSnapshot?.routes || [])].sort((a, b) => (b.is_default - a.is_default) || (a.metric - b.metric));
+      document.getElementById("routes-container").innerHTML = `<table>
+        <thead><tr><th>Destination</th><th>Next Hop (Gateway)</th><th>Interface</th><th>Metric</th></tr></thead>
+        <tbody>
+          ${routes.map(r => `
+            <tr>
+              <td class="mono">${r.is_default ? `<span class="pill ok">DEFAULT</span> ` : ""}${esc(r.destination)}</td>
+              <td class="mono">${esc(r.next_hop)}</td>
+              <td>if #${r.interface_index}</td>
+              <td>${r.metric}</td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>`;
+    }
+
+    function renderPersistence() {
+      const q = (document.getElementById("persist-search").value || "").toLowerCase();
+      const items = (currentSnapshot?.persistence || []).filter(p =>
+        !q || p.name.toLowerCase().includes(q) || p.value.toLowerCase().includes(q) || p.source.toLowerCase().includes(q)
+      );
+      document.getElementById("persistence-container").innerHTML = `<table>
+        <thead><tr><th>Source</th><th>Name</th><th>Target / Status</th></tr></thead>
+        <tbody>
+          ${items.map(p => `
+            <tr>
+              <td><span class="pill">${esc(p.source)}</span></td>
+              <td><strong>${esc(p.name)}</strong></td>
+              <td class="mono">${esc(p.value)}</td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>`;
+    }
+
+    function renderAllowlist() {
+      const el = document.getElementById("allowlist-container");
+      if (!currentAllowlist.length) {
+        el.innerHTML = `<div class="empty">Allowlist is empty. Trust an alert or add a rule above.</div>`;
+        return;
+      }
+      el.innerHTML = `<table>
+        <thead><tr><th>Kind</th><th>Target</th><th>Note</th><th>Added</th><th></th></tr></thead>
+        <tbody>
+          ${currentAllowlist.map(e => `
+            <tr>
+              <td><span class="pill">${esc(e.kind)}</span></td>
+              <td class="mono">${esc(e.target)}</td>
+              <td>${esc(e.note || "")}</td>
+              <td class="mono">${esc(new Date(e.created_at).toLocaleString())}</td>
+              <td><button class="danger" onclick="deleteAllowlist(${e.id})">Remove</button></td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>`;
+    }
+
+    async function alertAction(id, action) {
+      await api(`/api/alerts/${id}/${action}`, { method: "POST" });
+      showToast(action === "analyze" ? "Queued local AI analysis — verdict will appear in ~15s" : `Alert #${id} marked ${action}`);
+      refreshAll();
+    }
+
+    async function manualAction(id, action, askConfirm, promptText) {
+      if (askConfirm && !window.confirm(promptText)) return;
+      const res = await api(`/api/alerts/${id}/${action}`, { method: "POST" });
+      if (res.error) {
+        showToast("Action failed: " + res.error);
+      } else {
+        showToast(res.message || "Action completed");
+      }
+      refreshAll();
+    }
+
+    async function toggleAutostart() {
+      const next = !(currentStatus?.autostart);
+      const res = await api("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ autostart: next }),
+      });
+      if (res.error) {
+        showToast("Failed: " + res.error);
+      } else {
+        showToast(`Start with Windows ${next ? "enabled" : "disabled"}`);
+      }
+      refreshAll();
+    }
+
+    async function quickTrust(kind, target) {
+      await api("/api/allowlist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind, target, note: "Trusted from Live Connections" }),
+      });
+      showToast(`Trusted ${target}`);
+      refreshAll();
+    }
+
+    async function addAllowlistRule() {
+      const kind = document.getElementById("al-kind").value;
+      const target = document.getElementById("al-target").value.trim();
+      const note = document.getElementById("al-note").value.trim() || null;
+      if (!target) return;
+      await api("/api/allowlist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind, target, note }),
+      });
+      document.getElementById("al-target").value = "";
+      document.getElementById("al-note").value = "";
+      showToast(`Added allowlist rule: ${target}`);
+      refreshAll();
+    }
+
+    async function deleteAllowlist(id) {
+      await api(`/api/allowlist/${id}`, { method: "DELETE" });
+      showToast("Removed allowlist entry");
+      refreshAll();
+    }
+
+    async function toggleLearning() {
+      const next = !(currentStatus?.learning_mode);
+      await api("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ learning_mode: next }),
+      });
+      showToast(`Learning mode ${next ? "enabled" : "disabled"}`);
+      refreshAll();
+    }
+
+    async function togglePause() {
+      const next = !(currentStatus?.paused);
+      await api("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paused: next }),
+      });
+      showToast(`Monitoring ${next ? "paused" : "resumed"}`);
+      refreshAll();
+    }
+
+    async function triggerTestAlert() {
+      await api("/api/test-alert", { method: "POST" });
+      switchTab("alerts");
+      showToast("Test alert triggered — notification sent & queued for local AI!");
+      refreshAll();
+    }
+
+    refreshAll();
+    setInterval(refreshAll, 5000);
+  </script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+[general]
+# Directory where SQLite database and runtime state are stored
+data_dir = "data"
+# Quietly learn normal apps & destinations before raising alerts
+learning_mode = true
+learning_duration_minutes = 60
+# Collector polling interval in milliseconds
+poll_interval_ms = 2000
+
+[heuristics]
+# Minimum heuristic score required to wake up the local AI analyst
+ai_threshold_score = 40
+medium_alert_score = 40
+high_alert_score = 70
+
+[ai]
+enabled = true
+ollama_url = "http://127.0.0.1:11434"
+model = "qwen2.5:3b"
+# Unload model from RAM/VRAM automatically after idle period ("0" = immediate)
+keep_alive = "2m"
+timeout_secs = 60
+# 0 = CPU-only (zero GPU/VRAM impact while gaming/working; avoids GTX 1650 CUDA hangs).
+# Set to -1 to let Ollama auto-offload layers to GPU.
+num_gpu = 0
+
+[dashboard]
+bind_addr = "127.0.0.1:8787"
