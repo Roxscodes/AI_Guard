@@ -107,8 +107,11 @@ fn handle_request(req: Request, state: &AppState) {
 }
 
 fn handle_status(req: Request, state: &AppState) {
-    let stats = Store::open(&state.db_path)
-        .and_then(|s| s.stats())
+    let stats = state
+        .store
+        .lock()
+        .ok()
+        .and_then(|s| s.stats().ok())
         .unwrap_or_default();
 
     let (proc_count, outbound_count, route_count, persist_count, default_gateways) =
@@ -162,12 +165,9 @@ fn handle_status(req: Request, state: &AppState) {
 }
 
 fn handle_list_alerts(req: Request, state: &AppState) {
-    let store = match Store::open(&state.db_path) {
-        Ok(s) => s,
-        Err(err) => {
-            respond_json(req, 500, &json!({ "error": err.to_string() }));
-            return;
-        }
+    let Ok(store) = state.store.lock() else {
+        respond_json(req, 500, &json!({ "error": "store lock poisoned" }));
+        return;
     };
 
     match store.list_recent_alerts(100) {
@@ -206,12 +206,9 @@ fn handle_alert_action(req: Request, state: &AppState, path: &str) {
     };
     let action = parts[3];
 
-    let store = match Store::open(&state.db_path) {
-        Ok(s) => s,
-        Err(err) => {
-            respond_json(req, 500, &json!({ "error": err.to_string() }));
-            return;
-        }
+    let Ok(store) = state.store.lock() else {
+        respond_json(req, 500, &json!({ "error": "store lock poisoned" }));
+        return;
     };
 
     let Ok(Some(record)) = store.get_alert_by_id(alert_id) else {
@@ -383,12 +380,9 @@ fn handle_snapshot(req: Request, state: &AppState) {
 }
 
 fn handle_list_allowlist(req: Request, state: &AppState) {
-    let store = match Store::open(&state.db_path) {
-        Ok(s) => s,
-        Err(err) => {
-            respond_json(req, 500, &json!({ "error": err.to_string() }));
-            return;
-        }
+    let Ok(store) = state.store.lock() else {
+        respond_json(req, 500, &json!({ "error": "store lock poisoned" }));
+        return;
     };
     match store.list_allowlist() {
         Ok(entries) => respond_json(req, 200, &json!({ "entries": entries })),
@@ -416,12 +410,9 @@ fn handle_add_allowlist(mut req: Request, state: &AppState) {
         return;
     }
 
-    let store = match Store::open(&state.db_path) {
-        Ok(s) => s,
-        Err(err) => {
-            let _ = req.respond(json_response(500, &json!({ "error": err.to_string() })));
-            return;
-        }
+    let Ok(store) = state.store.lock() else {
+        let _ = req.respond(json_response(500, &json!({ "error": "store lock poisoned" })));
+        return;
     };
 
     match store.add_allowlist(
@@ -445,12 +436,9 @@ fn handle_delete_allowlist(req: Request, state: &AppState, path: &str) {
         respond_json(req, 400, &json!({ "error": "invalid allowlist id" }));
         return;
     };
-    let store = match Store::open(&state.db_path) {
-        Ok(s) => s,
-        Err(err) => {
-            respond_json(req, 500, &json!({ "error": err.to_string() }));
-            return;
-        }
+    let Ok(store) = state.store.lock() else {
+        respond_json(req, 500, &json!({ "error": "store lock poisoned" }));
+        return;
     };
     match store.remove_allowlist(id) {
         Ok(removed) => respond_json(req, 200, &json!({ "ok": removed })),
@@ -500,12 +488,9 @@ fn handle_update_settings(mut req: Request, state: &AppState) {
 }
 
 fn handle_test_alert(req: Request, state: &AppState) {
-    let store = match Store::open(&state.db_path) {
-        Ok(s) => s,
-        Err(err) => {
-            respond_json(req, 500, &json!({ "error": err.to_string() }));
-            return;
-        }
+    let Ok(store) = state.store.lock() else {
+        respond_json(req, 500, &json!({ "error": "store lock poisoned" }));
+        return;
     };
 
     let sample = NewAlert {

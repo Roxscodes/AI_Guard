@@ -171,7 +171,7 @@ impl AiWorkerHandle {
     /// Spawns a single background thread so local LLM inference never stalls collectors.
     pub fn spawn(
         cfg: AiConfig,
-        db_path: PathBuf,
+        store: Arc<Mutex<Store>>,
         ai_status: Arc<Mutex<HashMap<i64, String>>>,
         ollama_online_flag: Arc<AtomicBool>,
     ) -> Self {
@@ -199,17 +199,12 @@ impl AiWorkerHandle {
                                     continue;
                                 }
                             };
-                            match Store::open(&db_path) {
-                                Ok(store) => {
-                                    let _ = store.update_alert_ai_verdict(
-                                        alert_id,
-                                        &serialized,
-                                        Some(&verdict.risk_level),
-                                    );
-                                }
-                                Err(err) => {
-                                    warn!(alert_id, error = %err, "failed to open store for AI verdict");
-                                }
+                            if let Ok(db) = store.lock() {
+                                let _ = db.update_alert_ai_verdict(
+                                    alert_id,
+                                    &serialized,
+                                    Some(&verdict.risk_level),
+                                );
                             }
                             if let Ok(mut g) = ai_status.lock() {
                                 g.remove(&alert_id);

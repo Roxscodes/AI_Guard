@@ -84,7 +84,21 @@ impl Store {
         let conn = Connection::open(db_path)
             .with_context(|| format!("failed to open sqlite db at {}", db_path.display()))?;
         let store = Self { conn };
-        store.configure_and_migrate()?;
+        if let Err(err) = store.configure_and_migrate() {
+            let msg = err.to_string().to_ascii_lowercase();
+            if msg.contains("malformed") || msg.contains("corrupt") || msg.contains("not a database") {
+                drop(store);
+                let backup = db_path.with_extension(format!("db.corrupt.{}", Utc::now().timestamp()));
+                let _ = fs::rename(db_path, &backup);
+                let _ = fs::remove_file(format!("{}-wal", db_path.display()));
+                let _ = fs::remove_file(format!("{}-shm", db_path.display()));
+                let fresh_conn = Connection::open(db_path)?;
+                let fresh = Self { conn: fresh_conn };
+                fresh.configure_and_migrate()?;
+                return Ok(fresh);
+            }
+            return Err(err);
+        }
         Ok(store)
     }
 
@@ -100,7 +114,7 @@ impl Store {
         self.conn.execute_batch(
             r#"
             PRAGMA journal_mode = WAL;
-            PRAGMA synchronous = NORMAL;
+            PRAGMA synchronous = FULL;
             PRAGMA foreign_keys = ON;
             PRAGMA busy_timeout = 5000;
 

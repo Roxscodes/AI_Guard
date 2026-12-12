@@ -1,15 +1,15 @@
 use crate::ai::AiWorkerHandle;
 use crate::collectors::CollectorSnapshot;
 use crate::config::Config;
+use crate::storage::Store;
 use crate::tray::TrayHandle;
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 pub struct AppState {
     pub config: Config,
-    pub db_path: PathBuf,
+    pub store: Arc<Mutex<Store>>,
     pub running: AtomicBool,
     pub paused: AtomicBool,
     pub learning_mode: AtomicBool,
@@ -23,7 +23,7 @@ pub struct AppState {
 impl AppState {
     pub fn new(
         config: Config,
-        db_path: PathBuf,
+        store: Arc<Mutex<Store>>,
         learning_active: bool,
         ollama_online: Arc<AtomicBool>,
         initial_snapshot: CollectorSnapshot,
@@ -32,7 +32,7 @@ impl AppState {
     ) -> Arc<Self> {
         Arc::new(Self {
             config,
-            db_path,
+            store,
             running: AtomicBool::new(true),
             paused: AtomicBool::new(false),
             learning_mode: AtomicBool::new(learning_active),

@@ -229,17 +229,18 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
+    let shared_store = Arc::new(Mutex::new(store));
     let ai_status = Arc::new(Mutex::new(HashMap::new()));
     let ollama_online_flag = Arc::new(AtomicBool::new(ollama_online));
     let ai_worker = AiWorkerHandle::spawn(
         cfg.ai.clone(),
-        db_path.clone(),
+        Arc::clone(&shared_store),
         Arc::clone(&ai_status),
         Arc::clone(&ollama_online_flag),
     );
     let app_state = AppState::new(
         cfg.clone(),
-        db_path.clone(),
+        shared_store,
         engine.is_learning_active(),
         ollama_online_flag,
         initial,
@@ -293,14 +294,6 @@ fn run_collector_loop(
     mut manager: CollectorManager,
     mut engine: HeuristicEngine,
 ) {
-    let store = match Store::open(&state.db_path) {
-        Ok(s) => s,
-        Err(err) => {
-            warn!(error = %err, "collector thread failed to open SQLite store");
-            return;
-        }
-    };
-
     let poll_interval = Duration::from_millis(state.config.general.poll_interval_ms.max(500));
     let mut last_learning_flag = state.is_learning();
     let mut last_ollama_check = Instant::now();
@@ -343,35 +336,51 @@ fn run_collector_loop(
         }
 
         for event in events {
-            match engine.evaluate(&store, &event) {
-                EvaluationOutcome::Alert(decision) => match store.insert_alert(&decision.alert) {
-                    Ok(alert_id) => {
-                        warn!(
-                            alert_id,
-                            category = %decision.alert.category,
-                            severity = %decision.alert.severity,
-                            score = decision.alert.heuristic_score,
-                            needs_ai = decision.needs_ai,
-                            title = %decision.alert.title,
-                            reasons = ?decision.alert.heuristic_reasons,
-                            "FLAGGED SUSPICIOUS EVENT"
-                        );
-                        if decision.alert.severity == "high" || decision.alert.severity == "medium"
-                        {
-                            state.notify_alert(
-                                &decision.alert.title,
-                                &decision.alert.summary,
-                                &decision.alert.severity,
+            let outcome = {
+                let Ok(store) = state.store.lock() else {
+                    continue;
+                };
+                engine.evaluate(&store, &event)
+            };
+            match outcome {
+                EvaluationOutcome::Alert(decision) => {
+                    let insert_res = {
+                        let Ok(store) = state.store.lock() else {
+                            continue;
+                        };
+                        store.insert_alert(&decision.alert)
+                    };
+                    match insert_res {
+                        Ok(alert_id) => {
+                            warn!(
+                                alert_id,
+                                category = %decision.alert.category,
+                                severity = %decision.alert.severity,
+                                score = decision.alert.heuristic_score,
+                                needs_ai = decision.needs_ai,
+                                title = %decision.alert.title,
+                                reasons = ?decision.alert.heuristic_reasons,
+                                "FLAGGED SUSPICIOUS EVENT"
                             );
+                            if decision.alert.severity == "high"
+                                || decision.alert.severity == "medium"
+                            {
+                                state.notify_alert(
+                                    &decision.alert.title,
+                                    &decision.alert.summary,
+                                    &decision.alert.severity,
+                                );
+                            }
+                            if decision.needs_ai && state.config.ai.enabled {
+                                state.set_ai_status(alert_id, "queued");
+                                state.ai_worker.enqueue(alert_id, decision.alert);
+                            }
                         }
-                        if decision.needs_ai && state.config.ai.enabled {
-                            state.ai_worker.enqueue(alert_id, decision.alert);
+                        Err(err) => {
+                            warn!(error = %err, "failed to save alert to SQLite");
                         }
                     }
-                    Err(err) => {
-                        warn!(error = %err, "failed to save alert to SQLite");
-                    }
-                },
+                }
                 EvaluationOutcome::Learned => log_debug_event(&event, "learned"),
                 EvaluationOutcome::SuppressedCooldown | EvaluationOutcome::Ignore => {}
             }
