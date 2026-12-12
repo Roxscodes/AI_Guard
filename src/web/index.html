@@ -465,14 +465,30 @@
 
       container.innerHTML = list.map(a => {
         const ai = a.ai_verdict;
-        const aiHtml = ai ? `
-          <div class="ai-box">
-            <div class="ai-title">Local AI Analyst (${esc(ai.model)} · ${esc(ai.risk_level).toUpperCase()} · ${ai.confidence}% confidence)</div>
-            <div><strong>Summary:</strong> ${esc(ai.summary)}</div>
-            <div style="margin-top:4px;"><strong>Why flagged:</strong> ${esc(ai.why_suspicious)}</div>
-            <div style="margin-top:4px;"><strong>Suggested action:</strong> <span class="pill ${sevClass(ai.risk_level)}">${esc(ai.suggested_action)}</span> ${esc(ai.action_details)}</div>
-          </div>
-        ` : `<div style="margin-top:10px; font-size:12px; color:var(--muted);">No AI verdict yet — click <strong>Analyze with AI</strong> to run local ${esc(currentStatus?.ai_model || "LLM")} triage.</div>`;
+        const aiStatus = a.ai_status;
+        let aiHtml;
+        if (aiStatus === "analyzing" || aiStatus === "queued") {
+          aiHtml = `<div class="ai-box" style="border-color: rgba(96,165,250,0.4); background: rgba(96,165,250,0.08);">
+            <div class="ai-title" style="color: var(--low);">Local AI Analyst (${esc(currentStatus?.ai_model || "LLM")})</div>
+            <div>${aiStatus === "analyzing" ? "Running local AI triage on CPU (0 MB VRAM)..." : "Queued for local AI analysis (starting Ollama if needed)..."}</div>
+          </div>`;
+        } else if (aiStatus && aiStatus.startsWith("error:")) {
+          aiHtml = `<div class="ai-box" style="border-color: rgba(248,113,113,0.4); background: rgba(248,113,113,0.08);">
+            <div class="ai-title" style="color: var(--high);">Local AI Analysis Failed</div>
+            <div class="mono">${esc(aiStatus.slice(6).trim())}</div>
+          </div>`;
+        } else if (ai) {
+          aiHtml = `
+            <div class="ai-box">
+              <div class="ai-title">Local AI Analyst (${esc(ai.model)} · ${esc(ai.risk_level).toUpperCase()} · ${ai.confidence}% confidence)</div>
+              <div><strong>Summary:</strong> ${esc(ai.summary)}</div>
+              <div style="margin-top:4px;"><strong>Why flagged:</strong> ${esc(ai.why_suspicious)}</div>
+              <div style="margin-top:4px;"><strong>Suggested action:</strong> <span class="pill ${sevClass(ai.risk_level)}">${esc(ai.suggested_action)}</span> ${esc(ai.action_details)}</div>
+            </div>
+          `;
+        } else {
+          aiHtml = `<div style="margin-top:10px; font-size:12px; color:var(--muted);">No AI verdict yet — click <strong>Analyze with AI</strong> to run local ${esc(currentStatus?.ai_model || "LLM")} triage.</div>`;
+        }
 
         const metaParts = [];
         if (a.process_name) metaParts.push(`proc: ${a.process_name}${a.pid ? " (pid " + a.pid + ")" : ""}`);
@@ -611,8 +627,8 @@
     }
 
     async function alertAction(id, action) {
-      await api(`/api/alerts/${id}/${action}`, { method: "POST" });
-      showToast(action === "analyze" ? "Queued local AI analysis — verdict will appear in ~15s" : `Alert #${id} marked ${action}`);
+      const res = await api(`/api/alerts/${id}/${action}`, { method: "POST" });
+      showToast(res.message || (action === "analyze" ? "Queued local AI analysis" : `Alert #${id} marked ${action}`));
       refreshAll();
     }
 

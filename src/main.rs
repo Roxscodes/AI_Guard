@@ -14,9 +14,11 @@ use collectors::{CollectorManager, GuardEvent};
 use config::Config;
 use heuristics::{EvaluationOutcome, HeuristicEngine};
 use state::AppState;
+use std::collections::HashMap;
 use std::env;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 use storage::{NewAlert, Store};
@@ -227,14 +229,22 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
-    let ai_worker = AiWorkerHandle::spawn(cfg.ai.clone(), db_path.clone());
+    let ai_status = Arc::new(Mutex::new(HashMap::new()));
+    let ollama_online_flag = Arc::new(AtomicBool::new(ollama_online));
+    let ai_worker = AiWorkerHandle::spawn(
+        cfg.ai.clone(),
+        db_path.clone(),
+        Arc::clone(&ai_status),
+        Arc::clone(&ollama_online_flag),
+    );
     let app_state = AppState::new(
         cfg.clone(),
         db_path.clone(),
         engine.is_learning_active(),
-        ollama_online,
+        ollama_online_flag,
         initial,
         ai_worker,
+        ai_status,
     );
 
     let ctrlc_state = Arc::clone(&app_state);
@@ -302,19 +312,24 @@ fn run_collector_loop(
             break;
         }
 
-        // Sync live Learning Mode toggles from tray/dashboard into the heuristic engine.
+        // Sync live Learning Mode toggles from tray/dashboard into the heuristic engine,
+        // and reflect automatic timer expiration back into the UI.
         let desired_learning = state.is_learning();
         if desired_learning != last_learning_flag {
             engine.set_learning_mode(desired_learning, None);
             last_learning_flag = desired_learning;
+        } else if engine.is_learning_active() != desired_learning {
+            let active = engine.is_learning_active();
+            state.set_learning(active);
+            last_learning_flag = active;
         }
 
-        // Refresh Ollama reachability status every 30s.
-        if last_ollama_check.elapsed() >= Duration::from_secs(30) {
+        // Refresh Ollama reachability status every 15s.
+        if last_ollama_check.elapsed() >= Duration::from_secs(15) {
             last_ollama_check = Instant::now();
             state
                 .ollama_online
-                .store(ollama_probe.is_available(), std::sync::atomic::Ordering::SeqCst);
+                .store(ollama_probe.is_available(), Ordering::SeqCst);
         }
 
         if state.is_paused() {

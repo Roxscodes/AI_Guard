@@ -2,6 +2,7 @@ use crate::ai::AiWorkerHandle;
 use crate::collectors::CollectorSnapshot;
 use crate::config::Config;
 use crate::tray::TrayHandle;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -12,9 +13,10 @@ pub struct AppState {
     pub running: AtomicBool,
     pub paused: AtomicBool,
     pub learning_mode: AtomicBool,
-    pub ollama_online: AtomicBool,
+    pub ollama_online: Arc<AtomicBool>,
     pub snapshot: RwLock<CollectorSnapshot>,
     pub ai_worker: AiWorkerHandle,
+    pub ai_status: Arc<Mutex<HashMap<i64, String>>>,
     pub tray: Mutex<Option<TrayHandle>>,
 }
 
@@ -23,9 +25,10 @@ impl AppState {
         config: Config,
         db_path: PathBuf,
         learning_active: bool,
-        ollama_online: bool,
+        ollama_online: Arc<AtomicBool>,
         initial_snapshot: CollectorSnapshot,
         ai_worker: AiWorkerHandle,
+        ai_status: Arc<Mutex<HashMap<i64, String>>>,
     ) -> Arc<Self> {
         Arc::new(Self {
             config,
@@ -33,11 +36,25 @@ impl AppState {
             running: AtomicBool::new(true),
             paused: AtomicBool::new(false),
             learning_mode: AtomicBool::new(learning_active),
-            ollama_online: AtomicBool::new(ollama_online),
+            ollama_online,
             snapshot: RwLock::new(initial_snapshot),
             ai_worker,
+            ai_status,
             tray: Mutex::new(None),
         })
+    }
+
+    pub fn set_ai_status(&self, alert_id: i64, status: impl Into<String>) {
+        if let Ok(mut guard) = self.ai_status.lock() {
+            guard.insert(alert_id, status.into());
+        }
+    }
+
+    pub fn get_ai_status(&self, alert_id: i64) -> Option<String> {
+        self.ai_status
+            .lock()
+            .ok()
+            .and_then(|guard| guard.get(&alert_id).cloned())
     }
 
     pub fn is_running(&self) -> bool {

@@ -4,11 +4,18 @@ use anyhow::{anyhow, Context, Result};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::collections::HashMap;
+use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 use tracing::{info, warn};
+
+const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AiVerdict {
@@ -56,12 +63,51 @@ impl AiAnalyst {
         agent.get(&url).call().is_ok()
     }
 
+    /// If local Ollama is not running, attempts to start `ollama serve` silently in the background
+    /// and waits up to 6 seconds for its local HTTP API to come online.
+    pub fn ensure_running(&self) -> Result<()> {
+        if self.is_available() {
+            return Ok(());
+        }
+        if !self.cfg.ollama_url.contains("127.0.0.1") && !self.cfg.ollama_url.contains("localhost") {
+            return Err(anyhow!("Remote Ollama URL {} is unreachable", self.cfg.ollama_url));
+        }
+
+        let ollama_exe = find_ollama_executable().ok_or_else(|| {
+            anyhow!("Ollama is not running and ollama.exe was not found on this PC")
+        })?;
+
+        info!(exe = %ollama_exe.display(), "Ollama is offline — auto-starting local `ollama serve`");
+        Command::new(&ollama_exe)
+            .arg("serve")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .with_context(|| format!("failed to launch {}", ollama_exe.display()))?;
+
+        for _ in 0..12 {
+            thread::sleep(Duration::from_millis(500));
+            if self.is_available() {
+                info!("Local Ollama server is now online");
+                return Ok(());
+            }
+        }
+
+        Err(anyhow!(
+            "Started ollama.exe but {} did not respond within 6s",
+            self.cfg.ollama_url
+        ))
+    }
+
     /// Sends a structured alert snapshot to local Ollama and returns a validated `AiVerdict`.
     /// Uses `keep_alive` so Ollama automatically unloads the model from VRAM/RAM when idle.
     pub fn analyze_alert(&self, alert: &NewAlert) -> Result<AiVerdict> {
         if !self.cfg.enabled {
             return Err(anyhow!("AI analysis is disabled in config.toml"));
         }
+        self.ensure_running()?;
 
         let endpoint = format!("{}/api/chat", self.cfg.ollama_url.trim_end_matches('/'));
         let prompt = build_user_prompt(alert);
@@ -123,7 +169,12 @@ pub struct AiWorkerHandle {
 
 impl AiWorkerHandle {
     /// Spawns a single background thread so local LLM inference never stalls collectors.
-    pub fn spawn(cfg: AiConfig, db_path: PathBuf) -> Self {
+    pub fn spawn(
+        cfg: AiConfig,
+        db_path: PathBuf,
+        ai_status: Arc<Mutex<HashMap<i64, String>>>,
+        ollama_online_flag: Arc<AtomicBool>,
+    ) -> Self {
         if !cfg.enabled {
             return Self { tx: None };
         }
@@ -135,8 +186,12 @@ impl AiWorkerHandle {
             .name("ai-guard-analyst".to_string())
             .spawn(move || {
                 while let Ok((alert_id, alert)) = rx.recv() {
+                    if let Ok(mut g) = ai_status.lock() {
+                        g.insert(alert_id, "analyzing".to_string());
+                    }
                     match analyst.analyze_alert(&alert) {
                         Ok(verdict) => {
+                            ollama_online_flag.store(true, Ordering::SeqCst);
                             let serialized = match serde_json::to_string(&verdict) {
                                 Ok(s) => s,
                                 Err(err) => {
@@ -156,6 +211,9 @@ impl AiWorkerHandle {
                                     warn!(alert_id, error = %err, "failed to open store for AI verdict");
                                 }
                             }
+                            if let Ok(mut g) = ai_status.lock() {
+                                g.remove(&alert_id);
+                            }
                             info!(
                                 alert_id,
                                 risk = %verdict.risk_level,
@@ -166,10 +224,14 @@ impl AiWorkerHandle {
                             );
                         }
                         Err(err) => {
+                            ollama_online_flag.store(analyst.is_available(), Ordering::SeqCst);
+                            if let Ok(mut g) = ai_status.lock() {
+                                g.insert(alert_id, format!("error: {}", err));
+                            }
                             warn!(
                                 alert_id,
                                 error = %err,
-                                "AI analysis skipped (Ollama unavailable or timed out); alert saved with heuristics only"
+                                "AI analysis failed; alert saved with heuristics only"
                             );
                         }
                     }
@@ -185,6 +247,24 @@ impl AiWorkerHandle {
             let _ = tx.send((alert_id, alert));
         }
     }
+}
+
+fn find_ollama_executable() -> Option<PathBuf> {
+    if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+        let candidate = PathBuf::from(local_app).join("Programs").join("Ollama").join("ollama.exe");
+        if candidate.exists() {
+            return Some(candidate);
+        }
+    }
+    if let Ok(path_var) = std::env::var("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let candidate = dir.join("ollama.exe");
+            if candidate.exists() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
 }
 
 fn build_ollama_payload(cfg: &AiConfig, user_prompt: &str) -> serde_json::Value {

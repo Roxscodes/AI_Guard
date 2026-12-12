@@ -200,8 +200,9 @@ impl HeuristicEngine {
             }
         }
 
+        let is_catalog_signed_os_dir = exe_path.map(is_windows_protected_dir).unwrap_or(false);
         match proc_info.signature {
-            SignatureStatus::Unsigned => {
+            SignatureStatus::Unsigned if !is_catalog_signed_os_dir => {
                 score += 20;
                 reasons.push("unsigned_binary: executable has no valid Authenticode signature".to_string());
             }
@@ -368,8 +369,9 @@ impl HeuristicEngine {
         }
 
         if let Some(p) = proc_info {
+            let is_catalog_signed_os_dir = exe_path.map(is_windows_protected_dir).unwrap_or(false);
             match p.signature {
-                SignatureStatus::Unsigned => {
+                SignatureStatus::Unsigned if !is_catalog_signed_os_dir => {
                     score += 25;
                     reasons.push("unsigned_outbound: unsigned binary making external connection".to_string());
                 }
@@ -675,6 +677,16 @@ pub fn is_shady_path(path: &str) -> bool {
         || lower.contains("\\downloads\\")
         || lower.contains("\\users\\public\\")
         || lower.contains("\\temp\\")
+}
+
+/// Windows Store apps (`WindowsApps`) and system folders use catalog/Appx signatures
+/// rather than embedded PE Authenticode signatures.
+fn is_windows_protected_dir(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase().replace('/', "\\");
+    lower.starts_with("c:\\program files\\windowsapps\\")
+        || lower.starts_with("c:\\windows\\system32\\")
+        || lower.starts_with("c:\\windows\\syswow64\\")
+        || lower.starts_with("c:\\windows\\systemapps\\")
 }
 
 fn is_suspicious_shell(name_lower: &str) -> bool {

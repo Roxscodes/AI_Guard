@@ -34,6 +34,7 @@ struct EnrichedAlert {
     #[serde(flatten)]
     record: AlertRecord,
     ai_verdict: Option<AiVerdict>,
+    ai_status: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -178,7 +179,12 @@ fn handle_list_alerts(req: Request, state: &AppState) {
                         .ai_verdict_json
                         .as_deref()
                         .and_then(|raw| serde_json::from_str::<AiVerdict>(raw).ok());
-                    EnrichedAlert { record, ai_verdict }
+                    let ai_status = state.get_ai_status(record.id);
+                    EnrichedAlert {
+                        record,
+                        ai_verdict,
+                        ai_status,
+                    }
                 })
                 .collect();
             respond_json(req, 200, &json!({ "alerts": enriched }));
@@ -245,8 +251,14 @@ fn handle_alert_action(req: Request, state: &AppState, path: &str) {
                 heuristic_reasons: record.heuristic_reasons.clone(),
                 ai_verdict_json: None,
             };
+            state.set_ai_status(alert_id, "queued");
             state.ai_worker.enqueue(alert_id, as_new);
-            respond_json(req, 202, &json!({ "ok": true, "queued": true }));
+            let msg = if state.is_ollama_online() {
+                "Queued local AI analysis — verdict will appear shortly"
+            } else {
+                "Starting local Ollama & analyzing — verdict will appear in ~20s"
+            };
+            respond_json(req, 202, &json!({ "ok": true, "queued": true, "message": msg }));
         }
         "open-location" => {
             let Some(path) = record.process_path.as_deref() else {
